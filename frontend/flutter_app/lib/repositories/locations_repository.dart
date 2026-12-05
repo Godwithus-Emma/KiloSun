@@ -14,6 +14,14 @@ class LocationsRepository {
       ))
           .cast<Map<String, dynamic>>();
 
+  Future<Map<String, dynamic>?> reverse(
+      double latitude, double longitude) async {
+    final results = await _api.getJsonList(
+      'locations/reverse?latitude=$latitude&longitude=$longitude',
+    );
+    return results.isEmpty ? null : results.first as Map<String, dynamic>;
+  }
+
   Future<Map<String, dynamic>> create(Map<String, dynamic> body) =>
       _api.postJson('locations', body);
 

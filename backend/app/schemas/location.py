@@ -78,9 +78,14 @@ class LocationRead(BaseModel):
 
 class GeocodingResult(Coordinates):
     name: str
+    label: str | None = None
     country: str | None = None
     country_code: str | None = None
     admin1: str | None = None
-    timezone: str
+    city: str | None = None
+    street: str | None = None
+    housenumber: str | None = None
+    postcode: str | None = None
+    timezone: str | None = None
     elevation: float | None = None
 

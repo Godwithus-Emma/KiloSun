@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.database.session import get_db
 from app.models import Location
-from app.providers.geocoding import search_locations
+from app.providers.geocoding import reverse_location, search_locations
 from app.providers.open_meteo import open_meteo_provider
 from app.schemas.location import GeocodingResult, LocationCreate, LocationRead, LocationUpdate
 
@@ -29,6 +29,22 @@ async def geocode_location(query: str = Query(min_length=2, max_length=120)) -> 
         raise HTTPException(status_code=502, detail="Location search is temporarily unavailable.") from exc
     except ValueError as exc:
         raise HTTPException(status_code=502, detail="Location search returned invalid data.") from exc
+
+
+@router.get("/reverse", response_model=list[GeocodingResult])
+async def reverse_geocode_location(
+    latitude: float = Query(ge=-90, le=90),
+    longitude: float = Query(ge=-180, le=180),
+) -> list[GeocodingResult]:
+    try:
+        result = await reverse_location(latitude, longitude)
+        return [result] if result else []
+    except httpx.TimeoutException as exc:
+        raise HTTPException(status_code=504, detail="Address lookup timed out. Try again shortly.") from exc
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=502, detail="Address lookup is temporarily unavailable.") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=502, detail="Address lookup returned invalid data.") from exc
 
 
 @router.post("", response_model=LocationRead, status_code=status.HTTP_201_CREATED)

@@ -1,4 +1,5 @@
 from app.api.v1 import locations as location_routes
+from app.providers.geocoding import _photon_result
 
 
 def test_location_crud_and_primary_selection(client):
@@ -65,6 +66,54 @@ def test_search_uses_geocoding_adapter(client, monkeypatch):
     response = client.get("/api/v1/locations/search", params={"query": "Lagos"})
     assert response.status_code == 200
     assert response.json()[0]["timezone"] == "Africa/Lagos"
+
+
+def test_reverse_geocoding_returns_a_formatted_address(client, monkeypatch):
+    async def fake_reverse(latitude, longitude):
+        assert latitude == 6.4541
+        assert longitude == 3.3947
+        return {
+            "name": "12 Broad Street",
+            "label": "12 Broad Street, Lagos Island, Lagos, Nigeria",
+            "latitude": latitude,
+            "longitude": longitude,
+            "country": "Nigeria",
+            "country_code": "NG",
+            "admin1": "Lagos",
+            "city": "Lagos Island",
+            "street": "Broad Street",
+            "housenumber": "12",
+        }
+
+    monkeypatch.setattr(location_routes, "reverse_location", fake_reverse)
+    response = client.get(
+        "/api/v1/locations/reverse",
+        params={"latitude": 6.4541, "longitude": 3.3947},
+    )
+    assert response.status_code == 200
+    assert response.json()[0]["label"] == (
+        "12 Broad Street, Lagos Island, Lagos, Nigeria"
+    )
+
+
+def test_photon_result_keeps_street_and_house_number():
+    result = _photon_result(
+        {
+            "properties": {
+                "housenumber": "12",
+                "street": "Broad Street",
+                "city": "Lagos Island",
+                "state": "Lagos",
+                "country": "Nigeria",
+                "countrycode": "NG",
+            },
+            "geometry": {"coordinates": [3.3947, 6.4541]},
+        }
+    )
+    assert result is not None
+    assert result.name == "12 Broad Street"
+    assert result.label == "12 Broad Street, Lagos Island, Lagos, Nigeria"
+    assert (result.latitude, result.longitude) == (6.4541, 3.3947)
 
 
 def test_coordinate_entry_resolves_timezone(client, monkeypatch):

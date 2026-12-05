@@ -27,6 +27,7 @@ class _DashboardPageState extends State<DashboardPage> {
   Future<Map<String, dynamic>>? _health;
   Future<Map<String, dynamic>?>? _weather;
   int _selectedNav = 0;
+  bool _openAddLocationOnArrival = false;
 
   static const _navigation = [
     (Icons.grid_view_rounded, 'Dashboard'),
@@ -65,6 +66,11 @@ class _DashboardPageState extends State<DashboardPage> {
         if (index == 0) _reloadDashboard();
       });
 
+  void _addLocation() => setState(() {
+        _selectedNav = 4;
+        _openAddLocationOnArrival = true;
+      });
+
   @override
   void dispose() {
     _api.close();
@@ -80,7 +86,15 @@ class _DashboardPageState extends State<DashboardPage> {
           if (wide) _sidebar(),
           Expanded(
             child: _selectedNav == 4
-                ? const LocationsPage()
+                ? LocationsPage(
+                    apiClient: _api,
+                    openAddDialogOnStart: _openAddLocationOnArrival,
+                    onInitialAddDialogStarted: () {
+                      if (mounted) {
+                        setState(() => _openAddLocationOnArrival = false);
+                      }
+                    },
+                  )
                 : _selectedNav == 3
                     ? const StationsPage()
                     : _selectedNav == 2
@@ -177,31 +191,35 @@ class _DashboardPageState extends State<DashboardPage> {
           if (!wide)
             const Icon(Icons.wb_cloudy_rounded, color: Color(0xFF146C75)),
           if (!wide) const SizedBox(width: 10),
-          const Spacer(),
-          const Icon(Icons.location_on_outlined,
-              size: 18, color: Color(0xFF557075)),
-          const SizedBox(width: 5),
-          FutureBuilder<Map<String, dynamic>?>(
-            future: _weather,
-            builder: (context, snapshot) => Text(
-              snapshot.data?['location']?['name'] as String? ??
-                  (snapshot.connectionState == ConnectionState.waiting
-                      ? 'Loading location…'
-                      : 'Choose a location'),
-              style: const TextStyle(fontWeight: FontWeight.w600),
+          if (wide) const Spacer(),
+          if (wide)
+            const Icon(Icons.location_on_outlined,
+                size: 18, color: Color(0xFF557075)),
+          if (wide) const SizedBox(width: 5),
+          if (wide)
+            FutureBuilder<Map<String, dynamic>?>(
+              future: _weather,
+              builder: (context, snapshot) => Text(
+                snapshot.data?['location']?['name'] as String? ??
+                    (snapshot.connectionState == ConnectionState.waiting
+                        ? 'Loading location…'
+                        : 'Choose a location'),
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
             ),
-          ),
-          const SizedBox(width: 12),
+          if (wide) const SizedBox(width: 12),
+          if (!wide) const Spacer(),
           IconButton(
               onPressed: _refresh,
               tooltip: 'Refresh weather',
               icon: const Icon(Icons.refresh_rounded)),
-          const SizedBox(width: 4),
-          const CircleAvatar(
-              radius: 17,
-              backgroundColor: Color(0xFFE3EFED),
-              child: Icon(Icons.person_outline_rounded,
-                  size: 19, color: Color(0xFF146C75))),
+          if (wide) const SizedBox(width: 4),
+          if (wide)
+            const CircleAvatar(
+                radius: 17,
+                backgroundColor: Color(0xFFE3EFED),
+                child: Icon(Icons.person_outline_rounded,
+                    size: 19, color: Color(0xFF146C75))),
         ]),
       );
 
@@ -320,23 +338,40 @@ class _DashboardPageState extends State<DashboardPage> {
   Widget _noLocationCard() => Card(
         child: Padding(
           padding: const EdgeInsets.all(24),
-          child: Row(children: [
-            const Icon(Icons.add_location_alt_outlined,
-                color: Color(0xFF146C75), size: 30),
-            const SizedBox(width: 14),
-            const Expanded(
-                child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                  Text('Add a location to get started',
-                      style: TextStyle(fontWeight: FontWeight.w700)),
-                  SizedBox(height: 4),
-                  Text('Search a place or choose coordinates on the map.'),
-                ])),
-            TextButton(
-                onPressed: () => _selectNav(4),
-                child: const Text('Add location')),
-          ]),
+          child: LayoutBuilder(builder: (context, _) {
+            final message = const Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Add a location to get started',
+                    style: TextStyle(fontWeight: FontWeight.w700)),
+                SizedBox(height: 4),
+                Text('Search a place or choose coordinates on the map.'),
+              ],
+            );
+            final icon = const Icon(Icons.add_location_alt_outlined,
+                color: Color(0xFF146C75), size: 30);
+            final action = TextButton(
+                onPressed: _addLocation, child: const Text('Add location'));
+            if (MediaQuery.sizeOf(context).width < 600) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(children: [
+                    icon,
+                    const SizedBox(width: 14),
+                    Expanded(child: message),
+                  ]),
+                  Align(alignment: Alignment.centerRight, child: action),
+                ],
+              );
+            }
+            return Row(children: [
+              icon,
+              const SizedBox(width: 14),
+              Expanded(child: message),
+              action,
+            ]);
+          }),
         ),
       );
 
