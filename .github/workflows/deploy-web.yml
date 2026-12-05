@@ -1,0 +1,51 @@
+name: Deploy Flutter web
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: github-pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - name: Install Flutter packages
+        working-directory: frontend/flutter_app
+        run: flutter pub get
+      - name: Build Flutter web
+        working-directory: frontend/flutter_app
+        env:
+          API_BASE_URL: ${{ vars.API_BASE_URL }}
+        run: flutter build web --release --base-href "/${GITHUB_REPOSITORY#*/}/" --dart-define="API_BASE_URL=${API_BASE_URL}/api/v1"
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: frontend/flutter_app/build/web
+
+  deploy:
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master')
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    needs: build
+    permissions:
+      pages: write
+      id-token: write
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

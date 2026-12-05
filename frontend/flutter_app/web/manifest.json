@@ -1,0 +1,10 @@
+{
+  "name": "Weather Intelligence",
+  "short_name": "Weather",
+  "start_url": ".",
+  "display": "standalone",
+  "background_color": "#f4f7f7",
+  "theme_color": "#146c75",
+  "description": "A personal weather intelligence dashboard",
+  "orientation": "any"
+}
