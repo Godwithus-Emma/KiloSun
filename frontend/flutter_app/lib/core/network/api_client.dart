@@ -18,7 +18,7 @@ class ApiClient {
       final response =
           await _client.get(uri).timeout(const Duration(seconds: 12));
       if (response.statusCode < 200 || response.statusCode >= 300) {
-        throw ApiException('The weather service returned an error.',
+        throw ApiException(_errorMessage(response),
             statusCode: response.statusCode);
       }
       final decoded = jsonDecode(response.body);
@@ -42,7 +42,7 @@ class ApiClient {
       final response =
           await _client.get(uri).timeout(const Duration(seconds: 12));
       if (response.statusCode < 200 || response.statusCode >= 300) {
-        throw ApiException('The weather service returned an error.',
+        throw ApiException(_errorMessage(response),
             statusCode: response.statusCode);
       }
       final decoded = jsonDecode(response.body);
@@ -68,6 +68,10 @@ class ApiClient {
           String path, Map<String, dynamic> body) =>
       _sendJson('PATCH', path, body: body);
 
+  Future<Map<String, dynamic>> putJson(
+          String path, Map<String, dynamic> body) =>
+      _sendJson('PUT', path, body: body);
+
   Future<void> delete(String path) async {
     try {
       final response =
@@ -75,7 +79,7 @@ class ApiClient {
                 const Duration(seconds: 12),
               );
       if (response.statusCode < 200 || response.statusCode >= 300) {
-        throw ApiException('The weather service returned an error.',
+        throw ApiException(_errorMessage(response),
             statusCode: response.statusCode);
       }
     } on TimeoutException {
@@ -100,6 +104,11 @@ class ApiClient {
                 headers: {'content-type': 'application/json'},
                 body: jsonEncode(body))
             .timeout(const Duration(seconds: 12)),
+        'PUT' => await _client
+            .put(uri,
+                headers: {'content-type': 'application/json'},
+                body: jsonEncode(body))
+            .timeout(const Duration(seconds: 12)),
         _ => throw ArgumentError.value(method, 'method', 'Unsupported method'),
       };
       if (response.statusCode < 200 || response.statusCode >= 300) {
@@ -119,6 +128,18 @@ class ApiClient {
     } on FormatException {
       throw const ApiException('The weather service returned invalid data.');
     }
+  }
+
+  String _errorMessage(http.Response response) {
+    try {
+      final decoded = jsonDecode(response.body);
+      if (decoded is Map<String, dynamic> && decoded['detail'] is String) {
+        return decoded['detail'] as String;
+      }
+    } on FormatException {
+      // Fall back to a safe generic message for non-JSON API errors.
+    }
+    return 'The weather service returned an error.';
   }
 
   void close() => _client.close();

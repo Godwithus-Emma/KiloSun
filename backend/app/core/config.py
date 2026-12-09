@@ -13,7 +13,7 @@ class Settings(BaseSettings):
     api_v1_prefix: str = "/api/v1"
     database_url: str = "sqlite:///./weather.db"
     default_timezone: str = "Africa/Lagos"
-    cors_origins: str = "http://localhost:3000,http://localhost:5000,http://localhost:8080"
+    cors_origins: str = "http://localhost:3000,http://localhost:5000,http://localhost:8080,http://localhost:8081,http://localhost:8082"
     awc_metar_enabled: bool = True
     nimet_api_key: str | None = None
 

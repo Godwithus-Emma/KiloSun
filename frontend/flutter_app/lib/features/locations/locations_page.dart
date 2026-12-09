@@ -137,7 +137,10 @@ class _LocationsPageState extends State<LocationsPage> {
                               ?.copyWith(fontWeight: FontWeight.w700)),
                       const SizedBox(height: 5),
                       Text('Save the places you want to follow.',
-                          style: TextStyle(color: Colors.blueGrey.shade600)),
+                          style: TextStyle(
+                              color: Theme.of(context)
+                                  .colorScheme
+                                  .onSurfaceVariant)),
                     ],
                   );
                   final addButton = FilledButton.icon(
@@ -229,7 +232,8 @@ class _LocationsPageState extends State<LocationsPage> {
                   textAlign: TextAlign.center),
               const SizedBox(height: 7),
               Text(message,
-                  style: TextStyle(color: Colors.blueGrey.shade600),
+                  style: TextStyle(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant),
                   textAlign: TextAlign.center),
               const SizedBox(height: 16),
               action,
@@ -248,7 +252,7 @@ class _LocationsPageState extends State<LocationsPage> {
       child: ListTile(
         contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 9),
         leading: CircleAvatar(
-          backgroundColor: const Color(0xFFE8F3F1),
+          backgroundColor: Theme.of(context).colorScheme.primaryContainer,
           child: Icon(
             location['is_primary'] == true
                 ? Icons.star_rounded
@@ -299,11 +303,13 @@ class _PrimaryPill extends StatelessWidget {
   Widget build(BuildContext context) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
         decoration: BoxDecoration(
-          color: const Color(0xFFE8F3F1),
+          color: Theme.of(context).colorScheme.primaryContainer,
           borderRadius: BorderRadius.circular(12),
         ),
-        child: const Text('Primary',
-            style: TextStyle(fontSize: 10, color: Color(0xFF146C75))),
+        child: Text('Primary',
+            style: TextStyle(
+                fontSize: 10,
+                color: Theme.of(context).colorScheme.onPrimaryContainer)),
       );
 }
 

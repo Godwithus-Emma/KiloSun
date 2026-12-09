@@ -13,9 +13,11 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:weather_intelligence_app/core/network/api_client.dart';
 import 'package:weather_intelligence_app/features/dashboard/dashboard_page.dart';
+import 'package:weather_intelligence_app/features/dashboard/solar_system_page.dart';
+import 'package:weather_intelligence_app/repositories/solar_system_repository.dart';
 
 void main() {
-  testWidgets('dashboard shell renders its heading and backend status',
+  testWidgets('dashboard shell renders the solar first home screen',
       (tester) async {
     final api = ApiClient(
       baseUrl: 'https://weather.test/api/v1',
@@ -30,13 +32,15 @@ void main() {
             200,
           );
         }
+        if (request.url.path.endsWith('/solar-system')) {
+          return http.Response('{}', 200);
+        }
         return http.Response('[]', 200);
       }),
     );
     await tester.pumpWidget(MaterialApp(home: DashboardPage(apiClient: api)));
     await tester.pumpAndSettle();
-    expect(find.text('Good day'), findsOneWidget);
-    expect(find.text('API is online · database connected'), findsOneWidget);
+    expect(find.text('Solar forecast'), findsOneWidget);
     expect(find.text('Add a location to get started'), findsOneWidget);
   });
 
@@ -148,5 +152,63 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     api.close();
     await tester.binding.setSurfaceSize(null);
+  });
+
+  testWidgets('solar system stores the best observed peak in watts',
+      (tester) async {
+    Map<String, dynamic>? saved;
+    final api = ApiClient(
+      baseUrl: 'https://weather.test/api/v1',
+      client: MockClient((request) async {
+        if (request.method == 'GET') {
+          return http.Response(
+            jsonEncode({
+              'name': 'My solar system',
+              'panel_count': 6,
+              'panel_watts': 450,
+              'peak_harvest_watts': 1400,
+              'inverter_kw': 4.2,
+              'battery_kwh': 5,
+              'panel_tilt': 10,
+              'panel_azimuth': 0,
+              'id': 'solar-system-id',
+              'updated_at': '2026-12-09T00:00:00Z',
+            }),
+            200,
+          );
+        }
+        saved = jsonDecode(request.body) as Map<String, dynamic>;
+        return http.Response(
+            jsonEncode({
+              ...saved!,
+              'id': 'solar-system-id',
+              'updated_at': '2026-12-09T00:00:00Z'
+            }),
+            200);
+      }),
+    );
+    await tester.pumpWidget(MaterialApp(
+      home: SolarSystemPage(repository: SolarSystemRepository(api)),
+    ));
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<TextFormField>(find.widgetWithText(
+            TextFormField,
+            'Best actual peak harvest you have seen',
+          ))
+          .controller!
+          .text,
+      '1400',
+    );
+    final saveButton = find.text('Save my setup');
+    await tester.ensureVisible(saveButton);
+    await tester.pumpAndSettle();
+    await tester.tap(saveButton);
+    await tester.pumpAndSettle();
+    expect(saved?['panel_count'], 6);
+    expect(saved?['peak_harvest_watts'], 1400);
+    await tester.pumpWidget(const SizedBox.shrink());
+    api.close();
   });
 }

@@ -26,7 +26,7 @@ Phases 1–5 foundations are in place:
 - Worldwide nearby METAR/SPECI discovery through Aviation Weather Center's documented bounding-box API.
 - Station ranking by distance, report age, completeness, and elevation difference, with raw report and station metadata.
 - Side-by-side Open-Meteo model and nearest-station comparison, with unit normalization and a clear warning that it is not an accuracy score.
-- Render Blueprint, GitHub Pages deployment workflow, and free-tier operational guidance.
+- Render Blueprint for the API and Flutter web app, with direct Git deployments from `master`.
 
 NiMet, Google Weather, IBM, and Met Office adapters, notifications, advanced forecast analytics, and live deployment are not implemented yet. NiMet's optional API key setting is available, but no provider is enabled until access and terms are confirmed. The templates need account-specific secrets and configuration before deployment.
 
@@ -94,12 +94,22 @@ For GitHub Actions collection, add the Supabase connection string as the reposit
 
 Create reviewed Alembic revisions from `backend/` and apply them with `alembic upgrade head`. Do not treat manually created production tables as the only schema definition.
 
+## Render deployment
+
+The `render.yaml` Blueprint deploys both the FastAPI service and the Flutter web app directly from GitHub. In Render, create a Blueprint and select this repository. Render will prompt for the values marked `sync: false`:
+
+- API `DATABASE_URL`: the Supabase PostgreSQL connection string. Keep it in Render; do not put it in Flutter or commit it.
+- API `CORS_ORIGINS`: the exact public URL of the Render Flutter site, such as `https://kilosun-web.onrender.com`.
+- Web `API_BASE_URL`: the API's public base URL without `/api/v1`, such as `https://weather-intelligence-api.onrender.com`.
+
+The API start command runs Alembic migrations before starting FastAPI. Both services deploy on commits to `master`; merging a pull request into `master` therefore triggers deployment without GitHub Actions. A Flutter build downloads the stable Flutter SDK during the Render build.
+
 ## Free-tier deployment intent
 
 - Supabase PostgreSQL Free: persistent database, subject to storage and inactivity limits.
-- Render Free: API hosting only; the service may sleep.
+- Render Free: static Flutter site plus API hosting; the API may sleep and have a cold start.
 - GitHub Actions: scheduled ingestion, subject to scheduling delays and quotas.
-- GitHub Pages: static Flutter web hosting.
+- GitHub Actions collection and GitHub Pages deployment workflows remain available but are not required for Render deployment.
 - Open-Meteo: mandatory starting weather provider, with attribution and its published usage limits.
 - Aviation Weather Center: worldwide METAR/SPECI access; responses are cached briefly and requests remain scoped to a 250 km box.
 

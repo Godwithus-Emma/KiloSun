@@ -4,6 +4,8 @@ services:
     runtime: python
     plan: free
     region: frankfurt
+    branch: master
+    autoDeployTrigger: commit
     rootDir: backend
     buildCommand: pip install -r requirements.txt
     startCommand: alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port $PORT
@@ -16,4 +18,21 @@ services:
       - key: DATABASE_URL
         sync: false
       - key: CORS_ORIGINS
+        sync: false
+
+  - type: web
+    name: kilosun-web
+    runtime: static
+    branch: master
+    autoDeployTrigger: commit
+    rootDir: frontend/flutter_app
+    buildCommand: >-
+      git clone --depth 1 --branch stable https://github.com/flutter/flutter.git /tmp/flutter
+      && export PATH="/tmp/flutter/bin:$PATH"
+      && flutter config --enable-web
+      && flutter pub get
+      && flutter build web --release --dart-define="API_BASE_URL=${API_BASE_URL}/api/v1"
+    staticPublishPath: build/web
+    envVars:
+      - key: API_BASE_URL
         sync: false

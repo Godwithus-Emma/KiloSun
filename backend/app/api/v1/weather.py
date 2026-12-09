@@ -16,9 +16,11 @@ router = APIRouter(prefix="/weather", tags=["weather"])
 @router.get("", response_model=WeatherSnapshot)
 async def location_weather(
     location_id: str = Query(min_length=36, max_length=36),
+    panel_tilt: int = Query(default=10, ge=0, le=90),
+    panel_azimuth: int = Query(default=0, ge=-180, le=180),
     db: Session = Depends(get_db),
 ) -> WeatherSnapshot:
-    return await get_location_weather(location_id, db)
+    return await get_location_weather(location_id, db, panel_tilt, panel_azimuth)
 
 
 @router.get("/history", response_model=WeatherHistoryResponse)

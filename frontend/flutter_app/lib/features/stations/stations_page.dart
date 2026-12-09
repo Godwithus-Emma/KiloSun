@@ -105,7 +105,8 @@ class _StationsPageState extends State<StationsPage> {
                   ?.copyWith(fontWeight: FontWeight.w700)),
           const SizedBox(height: 5),
           Text('Recent METAR/SPECI airport reports near a saved location.',
-              style: TextStyle(color: Colors.blueGrey.shade600)),
+              style: TextStyle(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant)),
           const SizedBox(height: 20),
           SizedBox(
             width: 260,
@@ -186,9 +187,11 @@ class _StationsPageState extends State<StationsPage> {
           _stationCard(
               station, station['station_id'] == result['selected_station_id']),
         const SizedBox(height: 8),
-        const Text(
+        Text(
             'Source: Aviation Weather Center · Airport observations are not direct measurements at your selected location.',
-            style: TextStyle(fontSize: 11, color: Color(0xFF63797A))),
+            style: TextStyle(
+                fontSize: 11,
+                color: Theme.of(context).colorScheme.onSurfaceVariant)),
       ]),
     );
   }
@@ -216,6 +219,7 @@ class _StationsPageState extends State<StationsPage> {
 
   Widget _comparisonCard(
       Map<String, dynamic> station, Map<String, dynamic> model) {
+    final colors = Theme.of(context).colorScheme;
     final current = model['current'] as Map<String, dynamic>? ?? {};
     final modelTemp = current['temperature_2m'] as num?;
     final stationTemp = station['temperature_c'] as num?;
@@ -223,7 +227,7 @@ class _StationsPageState extends State<StationsPage> {
     final stationWind = station['wind_speed_kt'] as num?;
     final stationWindKmh = stationWind == null ? null : stationWind * 1.852;
     return Card(
-      color: const Color(0xFFEAF3F2),
+      color: colors.surfaceContainerHigh,
       child: Padding(
         padding: const EdgeInsets.all(18),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -232,7 +236,7 @@ class _StationsPageState extends State<StationsPage> {
           const SizedBox(height: 4),
           Text(
               'Open-Meteo model estimate vs ${station['station_id']} airport observation. These are different data types and may represent different times; this is context, not an accuracy score.',
-              style: TextStyle(fontSize: 12, color: Colors.blueGrey.shade700)),
+              style: TextStyle(fontSize: 12, color: colors.onSurfaceVariant)),
           const SizedBox(height: 14),
           Row(children: [
             Expanded(
@@ -302,7 +306,9 @@ class _StationsPageState extends State<StationsPage> {
           const SizedBox(height: 5),
           Text(
               '${station['station_type']} observation · ${_number(station['distance_km'])} km away · ${_age(station['age_minutes'] as int?)} old',
-              style: TextStyle(fontSize: 12, color: Colors.blueGrey.shade600)),
+              style: TextStyle(
+                  fontSize: 12,
+                  color: Theme.of(context).colorScheme.onSurfaceVariant)),
           const SizedBox(height: 14),
           Wrap(spacing: 22, runSpacing: 10, children: [
             _value('Temperature', station['temperature_c'], '°C'),
@@ -317,8 +323,9 @@ class _StationsPageState extends State<StationsPage> {
             const SizedBox(height: 11),
             Text(
                 'Cloud layers: ${clouds.map((layer) => '${layer['cover'] ?? '—'} ${layer['base'] ?? '—'} ft').join(' · ')}',
-                style:
-                    TextStyle(fontSize: 12, color: Colors.blueGrey.shade700)),
+                style: TextStyle(
+                    fontSize: 12,
+                    color: Theme.of(context).colorScheme.onSurfaceVariant)),
           ],
           const SizedBox(height: 12),
           ExpansionTile(
@@ -332,7 +339,9 @@ class _StationsPageState extends State<StationsPage> {
           ),
           const SizedBox(height: 5),
           Text((station['selection_reasons'] as List<dynamic>).join(' · '),
-              style: const TextStyle(fontSize: 11, color: Color(0xFF63797A))),
+              style: TextStyle(
+                  fontSize: 11,
+                  color: Theme.of(context).colorScheme.onSurfaceVariant)),
         ]),
       ),
     );
@@ -342,7 +351,9 @@ class _StationsPageState extends State<StationsPage> {
       width: 135,
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(label,
-            style: TextStyle(fontSize: 11, color: Colors.blueGrey.shade600)),
+            style: TextStyle(
+                fontSize: 11,
+                color: Theme.of(context).colorScheme.onSurfaceVariant)),
         Text('${value ?? '—'}$unit',
             style: const TextStyle(fontWeight: FontWeight.w600))
       ]));
@@ -371,8 +382,10 @@ class _SelectedPill extends StatelessWidget {
   Widget build(BuildContext context) => Container(
       padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
       decoration: BoxDecoration(
-          color: const Color(0xFFE8F3F1),
+          color: Theme.of(context).colorScheme.primaryContainer,
           borderRadius: BorderRadius.circular(12)),
-      child: const Text('Best match',
-          style: TextStyle(fontSize: 10, color: Color(0xFF146C75))));
+      child: Text('Best match',
+          style: TextStyle(
+              fontSize: 10,
+              color: Theme.of(context).colorScheme.onPrimaryContainer)));
 }

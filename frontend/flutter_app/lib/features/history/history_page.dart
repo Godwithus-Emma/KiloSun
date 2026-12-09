@@ -190,7 +190,8 @@ class _HistoryPageState extends State<HistoryPage> {
                   ?.copyWith(fontWeight: FontWeight.w700)),
           const SizedBox(height: 5),
           Text('Review saved weather records and model reanalysis.',
-              style: TextStyle(color: Colors.blueGrey.shade600)),
+              style: TextStyle(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant)),
           const SizedBox(height: 20),
           Wrap(
               spacing: 10,
@@ -275,7 +276,10 @@ class _HistoryPageState extends State<HistoryPage> {
                     const SizedBox(height: 4),
                     Text(provenance['classification'] as String? ?? '',
                         style: TextStyle(
-                            fontSize: 12, color: Colors.blueGrey.shade600)),
+                            fontSize: 12,
+                            color: Theme.of(context)
+                                .colorScheme
+                                .onSurfaceVariant)),
                   ])),
             ]),
           ),
@@ -305,7 +309,9 @@ class _HistoryPageState extends State<HistoryPage> {
         const SizedBox(height: 12),
         Text(
             'Data: Open-Meteo · CC BY 4.0 · Retrieval ${_time(provenance['retrieved_local'] as String?)}',
-            style: const TextStyle(fontSize: 11, color: Color(0xFF63797A))),
+            style: TextStyle(
+                fontSize: 11,
+                color: Theme.of(context).colorScheme.onSurfaceVariant)),
       ]),
     );
   }
@@ -350,8 +356,9 @@ class _HistoryPageState extends State<HistoryPage> {
               const SizedBox(height: 5),
               Text(
                   'Open-Meteo reanalysis · ${_selectedLocation?['name'] ?? ''}',
-                  style:
-                      TextStyle(fontSize: 12, color: Colors.blueGrey.shade600)),
+                  style: TextStyle(
+                      fontSize: 12,
+                      color: Theme.of(context).colorScheme.onSurfaceVariant)),
               const SizedBox(height: 14),
               Row(children: [
                 dateColumn(
@@ -371,9 +378,11 @@ class _HistoryPageState extends State<HistoryPage> {
                 const Text('One or both selected dates have no daily record.'),
               ],
               const SizedBox(height: 10),
-              const Text(
+              Text(
                   'Reanalysis is a model reconstruction, not an instrument observation.',
-                  style: TextStyle(fontSize: 11, color: Color(0xFF63797A))),
+                  style: TextStyle(
+                      fontSize: 11,
+                      color: Theme.of(context).colorScheme.onSurfaceVariant)),
             ]),
           ),
         ),
@@ -426,7 +435,10 @@ class _HistoryPageState extends State<HistoryPage> {
             height: 150,
             child: CustomPaint(
               painter: _TemperatureChartPainter(
-                  values, Theme.of(context).colorScheme.primary),
+                values,
+                Theme.of(context).colorScheme.primary,
+                Theme.of(context).colorScheme.outlineVariant,
+              ),
               child: const SizedBox.expand(),
             ),
           ),
@@ -460,9 +472,10 @@ class _HistoryPageState extends State<HistoryPage> {
 }
 
 class _TemperatureChartPainter extends CustomPainter {
-  const _TemperatureChartPainter(this.values, this.color);
+  const _TemperatureChartPainter(this.values, this.color, this.gridColor);
   final List<double> values;
   final Color color;
+  final Color gridColor;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -470,7 +483,7 @@ class _TemperatureChartPainter extends CustomPainter {
     final plot = Rect.fromLTWH(
         inset, inset, size.width - inset * 2, size.height - inset * 2);
     final grid = Paint()
-      ..color = const Color(0xFFE4ECEB)
+      ..color = gridColor
       ..strokeWidth = 1;
     for (var row = 0; row < 4; row++) {
       final y = plot.top + plot.height * row / 3;
@@ -505,5 +518,7 @@ class _TemperatureChartPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _TemperatureChartPainter oldDelegate) =>
-      oldDelegate.values != values || oldDelegate.color != color;
+      oldDelegate.values != values ||
+      oldDelegate.color != color ||
+      oldDelegate.gridColor != gridColor;
 }

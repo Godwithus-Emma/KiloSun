@@ -3,12 +3,14 @@ import 'package:intl/intl.dart';
 
 import '../../core/config/app_config.dart';
 import '../../core/network/api_client.dart';
-import '../../core/network/api_exception.dart';
 import '../../repositories/locations_repository.dart';
 import '../../repositories/weather_repository.dart';
 import '../history/history_page.dart';
 import '../locations/locations_page.dart';
 import '../stations/stations_page.dart';
+import '../../repositories/solar_system_repository.dart';
+import '../../repositories/history_repository.dart';
+import 'solar_system_page.dart';
 
 class DashboardPage extends StatefulWidget {
   const DashboardPage({super.key, this.apiClient});
@@ -24,9 +26,15 @@ class _DashboardPageState extends State<DashboardPage> {
       widget.apiClient ?? ApiClient(baseUrl: AppConfig.apiBaseUrl);
   late final LocationsRepository _locations = LocationsRepository(_api);
   late final WeatherRepository _weatherRepository = WeatherRepository(_api);
-  Future<Map<String, dynamic>>? _health;
+  late final SolarSystemRepository _solarRepository =
+      SolarSystemRepository(_api);
+  late final HistoryRepository _historyRepository = HistoryRepository(_api);
   Future<Map<String, dynamic>?>? _weather;
+  Future<Map<String, dynamic>>? _solarSystem;
+  Future<double?>? _yesterdayRadiation;
   int _selectedNav = 0;
+  int _selectedDay = 0;
+  bool _initialDaySelected = false;
   bool _openAddLocationOnArrival = false;
 
   static const _navigation = [
@@ -45,8 +53,8 @@ class _DashboardPageState extends State<DashboardPage> {
   }
 
   void _reloadDashboard() {
-    _health = _api.getJson('health');
     _weather = _loadWeather();
+    _solarSystem = _solarRepository.get();
   }
 
   Future<Map<String, dynamic>?> _loadWeather() async {
@@ -56,10 +64,31 @@ class _DashboardPageState extends State<DashboardPage> {
       (item) => item['is_primary'] == true,
       orElse: () => saved.first,
     );
-    return _weatherRepository.forLocation(location['id'] as String);
+    _yesterdayRadiation =
+        _historyRepository.yesterday(location['id'] as String).then((history) {
+      final records = (history['records'] as List<dynamic>? ?? const [])
+          .cast<Map<String, dynamic>>();
+      for (final record in records) {
+        if (record['period'] == 'daily') {
+          final values = record['values'] as Map<String, dynamic>? ?? const {};
+          final value = values['shortwave_radiation_sum'];
+          if (value is num) return value.toDouble();
+        }
+      }
+      return null;
+    }).catchError((_) => null);
+    final system = await _solarRepository.get();
+    return _weatherRepository.forLocation(
+      location['id'] as String,
+      panelTilt: (system['panel_tilt'] as num?)?.toInt() ?? 10,
+      panelAzimuth: (system['panel_azimuth'] as num?)?.toInt() ?? 0,
+    );
   }
 
-  void _refresh() => setState(_reloadDashboard);
+  void _refresh() => setState(() {
+        _initialDaySelected = false;
+        _reloadDashboard();
+      });
 
   void _selectNav(int index) => setState(() {
         _selectedNav = index;
@@ -85,34 +114,34 @@ class _DashboardPageState extends State<DashboardPage> {
         child: Row(children: [
           if (wide) _sidebar(),
           Expanded(
-            child: _selectedNav == 4
-                ? LocationsPage(
-                    apiClient: _api,
-                    openAddDialogOnStart: _openAddLocationOnArrival,
-                    onInitialAddDialogStarted: () {
-                      if (mounted) {
-                        setState(() => _openAddLocationOnArrival = false);
-                      }
-                    },
-                  )
-                : _selectedNav == 3
-                    ? const StationsPage()
-                    : _selectedNav == 2
-                        ? const HistoryPage()
-                        : CustomScrollView(slivers: [
-                            SliverToBoxAdapter(child: _header(wide)),
-                            SliverPadding(
-                              padding: EdgeInsets.fromLTRB(
-                                  wide ? 36 : 20, 20, wide ? 36 : 20, 32),
-                              sliver: SliverList.list(children: [
-                                _intro(),
-                                const SizedBox(height: 22),
-                                _connectionCard(),
-                                const SizedBox(height: 18),
-                                _weatherPanel(),
+            child: _selectedNav == 5
+                ? SolarSystemPage(repository: _solarRepository)
+                : _selectedNav == 4
+                    ? LocationsPage(
+                        apiClient: _api,
+                        openAddDialogOnStart: _openAddLocationOnArrival,
+                        onInitialAddDialogStarted: () {
+                          if (mounted) {
+                            setState(() => _openAddLocationOnArrival = false);
+                          }
+                        },
+                      )
+                    : _selectedNav == 3
+                        ? const StationsPage()
+                        : _selectedNav == 2
+                            ? const HistoryPage()
+                            : CustomScrollView(slivers: [
+                                SliverToBoxAdapter(child: _header(wide)),
+                                SliverPadding(
+                                  padding: EdgeInsets.fromLTRB(
+                                      wide ? 36 : 20, 20, wide ? 36 : 20, 32),
+                                  sliver: SliverList.list(children: [
+                                    _intro(),
+                                    const SizedBox(height: 16),
+                                    _weatherPanel(),
+                                  ]),
+                                ),
                               ]),
-                            ),
-                          ]),
           ),
         ]),
       ),
@@ -123,10 +152,11 @@ class _DashboardPageState extends State<DashboardPage> {
                 4 => 1,
                 2 => 2,
                 3 => 3,
+                5 => 4,
                 _ => 0
               },
-              onDestinationSelected: (index) =>
-                  _selectNav(switch (index) { 1 => 4, 2 => 2, 3 => 3, _ => 0 }),
+              onDestinationSelected: (index) => _selectNav(
+                  switch (index) { 1 => 4, 2 => 2, 3 => 3, 4 => 5, _ => 0 }),
               destinations: const [
                 NavigationDestination(
                     icon: Icon(Icons.grid_view_rounded), label: 'Home'),
@@ -136,6 +166,8 @@ class _DashboardPageState extends State<DashboardPage> {
                     icon: Icon(Icons.history_rounded), label: 'History'),
                 NavigationDestination(
                     icon: Icon(Icons.radar_rounded), label: 'Stations'),
+                NavigationDestination(
+                    icon: Icon(Icons.solar_power_rounded), label: 'System'),
               ],
             ),
     );
@@ -144,19 +176,21 @@ class _DashboardPageState extends State<DashboardPage> {
   Widget _sidebar() => Container(
         width: 236,
         padding: const EdgeInsets.fromLTRB(20, 26, 14, 20),
-        decoration: const BoxDecoration(
-            color: Colors.white,
-            border: Border(right: BorderSide(color: Color(0xFFE8EEEE)))),
+        decoration: BoxDecoration(
+            color: Theme.of(context).colorScheme.surface,
+            border: Border(
+                right: BorderSide(
+                    color: Theme.of(context).colorScheme.outlineVariant))),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
             Container(
                 width: 38,
                 height: 38,
                 decoration: BoxDecoration(
-                    color: const Color(0xFFE5F3F1),
+                    color: Theme.of(context).colorScheme.primaryContainer,
                     borderRadius: BorderRadius.circular(12)),
-                child: const Icon(Icons.wb_cloudy_rounded,
-                    color: Color(0xFF146C75))),
+                child: Icon(Icons.wb_cloudy_rounded,
+                    color: Theme.of(context).colorScheme.onPrimaryContainer)),
             const SizedBox(width: 11),
             const Expanded(
                 child: Text('Weather\nIntelligence',
@@ -169,7 +203,8 @@ class _DashboardPageState extends State<DashboardPage> {
               padding: const EdgeInsets.only(bottom: 6),
               child: ListTile(
                 selected: _selectedNav == i,
-                selectedTileColor: const Color(0xFFE8F3F1),
+                selectedTileColor:
+                    Theme.of(context).colorScheme.primaryContainer,
                 shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(12)),
                 leading: Icon(_navigation[i].$1, size: 20),
@@ -181,7 +216,9 @@ class _DashboardPageState extends State<DashboardPage> {
             ),
           const Spacer(),
           Text('A clear view of your weather',
-              style: TextStyle(color: Colors.grey.shade600, fontSize: 12)),
+              style: TextStyle(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  fontSize: 12)),
         ]),
       );
 
@@ -189,12 +226,14 @@ class _DashboardPageState extends State<DashboardPage> {
         padding: EdgeInsets.fromLTRB(wide ? 36 : 20, 22, wide ? 36 : 20, 12),
         child: Row(children: [
           if (!wide)
-            const Icon(Icons.wb_cloudy_rounded, color: Color(0xFF146C75)),
+            Icon(Icons.wb_cloudy_rounded,
+                color: Theme.of(context).colorScheme.primary),
           if (!wide) const SizedBox(width: 10),
           if (wide) const Spacer(),
           if (wide)
-            const Icon(Icons.location_on_outlined,
-                size: 18, color: Color(0xFF557075)),
+            Icon(Icons.location_on_outlined,
+                size: 18,
+                color: Theme.of(context).colorScheme.onSurfaceVariant),
           if (wide) const SizedBox(width: 5),
           if (wide)
             FutureBuilder<Map<String, dynamic>?>(
@@ -215,75 +254,27 @@ class _DashboardPageState extends State<DashboardPage> {
               icon: const Icon(Icons.refresh_rounded)),
           if (wide) const SizedBox(width: 4),
           if (wide)
-            const CircleAvatar(
+            CircleAvatar(
                 radius: 17,
-                backgroundColor: Color(0xFFE3EFED),
+                backgroundColor: Theme.of(context).colorScheme.primaryContainer,
                 child: Icon(Icons.person_outline_rounded,
-                    size: 19, color: Color(0xFF146C75))),
+                    size: 19,
+                    color: Theme.of(context).colorScheme.onPrimaryContainer)),
         ]),
       );
 
   Widget _intro() =>
       Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(DateFormat('EEEE, d MMMM').format(DateTime.now()),
-            style: TextStyle(
-                color: Colors.blueGrey.shade600, fontWeight: FontWeight.w500)),
-        const SizedBox(height: 5),
-        Text('Good day',
+        Text('Solar forecast',
             style: Theme.of(context)
                 .textTheme
-                .headlineMedium
+                .headlineSmall
                 ?.copyWith(fontWeight: FontWeight.w700, letterSpacing: -0.8)),
-        const SizedBox(height: 4),
-        Text('Your local weather at a glance.',
-            style: TextStyle(color: Colors.blueGrey.shade600)),
+        const SizedBox(height: 3),
+        Text('Weather and estimated energy from your panels.',
+            style: TextStyle(
+                color: Theme.of(context).colorScheme.onSurfaceVariant)),
       ]);
-
-  Widget _connectionCard() => Card(
-        child: Padding(
-          padding: const EdgeInsets.all(18),
-          child: Row(children: [
-            Container(
-                width: 42,
-                height: 42,
-                decoration: BoxDecoration(
-                    color: const Color(0xFFEAF4F2),
-                    borderRadius: BorderRadius.circular(13)),
-                child:
-                    const Icon(Icons.hub_outlined, color: Color(0xFF146C75))),
-            const SizedBox(width: 14),
-            Expanded(
-                child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                  const Text('Backend connection',
-                      style: TextStyle(fontWeight: FontWeight.w700)),
-                  const SizedBox(height: 4),
-                  FutureBuilder<Map<String, dynamic>>(
-                    future: _health,
-                    builder: (context, snapshot) {
-                      final message = switch (snapshot.connectionState) {
-                        ConnectionState.waiting =>
-                          'Connecting to your weather service…',
-                        _ when snapshot.hasError =>
-                          snapshot.error is ApiException
-                              ? (snapshot.error! as ApiException).message
-                              : 'Could not connect to the backend.',
-                        _ when snapshot.hasData =>
-                          'API is online · database ${snapshot.data!['database'] ?? 'status unknown'}',
-                        _ => 'Waiting for connection',
-                      };
-                      return Text(message,
-                          style: TextStyle(
-                              color: Colors.blueGrey.shade600, fontSize: 13));
-                    },
-                  ),
-                ])),
-            const SizedBox(width: 8),
-            const Icon(Icons.circle, size: 10, color: Color(0xFF6C9B93)),
-          ]),
-        ),
-      );
 
   Widget _weatherPanel() => FutureBuilder<Map<String, dynamic>?>(
         future: _weather,
@@ -306,7 +297,10 @@ class _DashboardPageState extends State<DashboardPage> {
                           style: TextStyle(fontWeight: FontWeight.w700)),
                       const SizedBox(height: 6),
                       Text(snapshot.error.toString(),
-                          style: TextStyle(color: Colors.blueGrey.shade600)),
+                          style: TextStyle(
+                              color: Theme.of(context)
+                                  .colorScheme
+                                  .onSurfaceVariant)),
                       Align(
                         alignment: Alignment.centerRight,
                         child: TextButton.icon(
@@ -320,20 +314,337 @@ class _DashboardPageState extends State<DashboardPage> {
           }
           final data = snapshot.data;
           if (data == null) return _noLocationCard();
-          return Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _currentWeatherCard(data),
-                const SizedBox(height: 18),
-                _forecast(data),
-                const SizedBox(height: 12),
-                const Text(
-                  'Weather data by Open-Meteo (open-meteo.com) · CC BY 4.0 (creativecommons.org/licenses/by/4.0/). Current conditions are model estimates, not station observations.',
-                  style: TextStyle(fontSize: 11, color: Color(0xFF63797A)),
-                ),
-              ]);
+          return FutureBuilder<Map<String, dynamic>>(
+            future: _solarSystem,
+            builder: (context, systemSnapshot) {
+              if (systemSnapshot.connectionState == ConnectionState.waiting) {
+                return const Center(
+                    child: Padding(
+                        padding: EdgeInsets.all(28),
+                        child: CircularProgressIndicator()));
+              }
+              final system = systemSnapshot.data ?? const <String, dynamic>{};
+              return _solarDashboard(data, system);
+            },
+          );
         },
       );
+
+  Widget _solarDashboard(
+      Map<String, dynamic> data, Map<String, dynamic> system) {
+    final colors = Theme.of(context).colorScheme;
+    final darkMode = Theme.of(context).brightness == Brightness.dark;
+    final current = data['current'] as Map<String, dynamic>;
+    final daily = (data['daily'] as List<dynamic>).cast<Map<String, dynamic>>();
+    final hourly =
+        (data['hourly'] as List<dynamic>).cast<Map<String, dynamic>>();
+    if (daily.isEmpty) return const Text('No forecast days are available.');
+    final todayKey = _dateKey(DateTime.now());
+    final todayIndex = daily.indexWhere((day) => day['time'] == todayKey);
+    if (!_initialDaySelected) {
+      _selectedDay = todayIndex >= 0 ? todayIndex : 0;
+      _initialDaySelected = true;
+    }
+    _selectedDay = _selectedDay.clamp(0, daily.length - 1);
+    final selected = daily[_selectedDay];
+    final selectedDate = selected['time'] as String? ?? '';
+    final dayHours = hourly
+        .where(
+            (hour) => (hour['time'] as String? ?? '').startsWith(selectedDate))
+        .toList();
+    final panelCount = (system['panel_count'] as num?)?.toInt() ?? 8;
+    final panelWatts = (system['panel_watts'] as num?)?.toInt() ?? 400;
+    final inverterKw = (system['inverter_kw'] as num?)?.toDouble() ?? 3.5;
+    final batteryKwh = (system['battery_kwh'] as num?)?.toDouble() ?? 5;
+    final peakHarvestWatts = (system['peak_harvest_watts'] as num?)?.toInt();
+    final panelKw = panelCount * panelWatts / 1000;
+    final hourlyKw = dayHours.map((hour) {
+      final radiation = _radiation(hour);
+      return (panelKw * radiation / 1000 * .78).clamp(0, inverterKw).toDouble();
+    }).toList();
+    final estimatedKwh = hourlyKw.fold<double>(0, (sum, value) => sum + value);
+    final peakKw =
+        hourlyKw.isEmpty ? 0.0 : hourlyKw.reduce((a, b) => a > b ? a : b);
+    final peakRadiation =
+        dayHours.map(_radiation).fold<double>(0, (a, b) => a > b ? a : b);
+    final todayKwh = todayIndex < 0
+        ? null
+        : _estimateDay(daily[todayIndex], hourly, panelKw, inverterKw);
+    final delta = estimatedKwh - (todayKwh ?? 0);
+    final weatherCode = (selected['weather_code'] as num?)?.toInt() ?? 0;
+    final isToday = selectedDate == todayKey;
+    final stale =
+        (data['provider_status'] as Map<String, dynamic>?)?['status'] ==
+            'stale';
+    final location = data['location'] as Map<String, dynamic>? ?? const {};
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      if (stale)
+        Card(
+          color: colors.tertiaryContainer,
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Row(children: [
+              Icon(Icons.cloud_off_rounded, color: colors.onTertiaryContainer),
+              const SizedBox(width: 10),
+              Expanded(
+                  child: Text(
+                'Live weather is unavailable. Showing the saved forecast from ${_shortTime(data['provenance']?['retrieved_local'] as String?)}.',
+                style: TextStyle(color: colors.onTertiaryContainer),
+              )),
+              TextButton(onPressed: _refresh, child: const Text('Retry')),
+            ]),
+          ),
+        ),
+      Row(children: [
+        Icon(Icons.location_on_outlined,
+            size: 18, color: colors.onSurfaceVariant),
+        const SizedBox(width: 4),
+        Expanded(
+            child: Text(location['name'] as String? ?? 'Your location',
+                style: const TextStyle(fontWeight: FontWeight.w600))),
+        TextButton.icon(
+            onPressed: _addLocation,
+            icon: const Icon(Icons.edit_location_alt_outlined, size: 18),
+            label: const Text('Location')),
+      ]),
+      const SizedBox(height: 6),
+      SizedBox(
+          height: 46,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            itemCount: daily.length,
+            separatorBuilder: (_, __) => const SizedBox(width: 8),
+            itemBuilder: (context, index) {
+              final date =
+                  DateTime.tryParse(daily[index]['time'] as String? ?? '');
+              final label = date == null
+                  ? 'Day ${index + 1}'
+                  : _dateKey(date) == todayKey
+                      ? 'Today'
+                      : _dateKey(date) ==
+                              _dateKey(
+                                  DateTime.now().add(const Duration(days: 1)))
+                          ? 'Tomorrow'
+                          : DateFormat('EEE d').format(date);
+              return ChoiceChip(
+                  label: Text(label),
+                  selected: _selectedDay == index,
+                  onSelected: (_) => setState(() => _selectedDay = index));
+            },
+          )),
+      const SizedBox(height: 12),
+      Card(
+          child: Container(
+        width: double.infinity,
+        decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(20),
+            gradient: LinearGradient(
+                colors: darkMode
+                    ? [colors.surfaceContainerHigh, colors.surface]
+                    : [const Color(0xFFFFF5D9), Colors.white],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight)),
+        padding: const EdgeInsets.all(20),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Container(
+                width: 58,
+                height: 58,
+                decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: darkMode
+                        ? const Color(0xFF4A3A1A)
+                        : const Color(0xFFFFEAB3)),
+                child: Icon(_weatherIcon(weatherCode),
+                    size: 37, color: const Color(0xFFE8A526))),
+            const SizedBox(width: 14),
+            Expanded(
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                  Text(
+                      stale
+                          ? 'Saved conditions'
+                          : isToday
+                              ? 'Right now'
+                              : DateFormat('EEEE, d MMM').format(
+                                  DateTime.tryParse(selectedDate) ??
+                                      DateTime.now()),
+                      style: const TextStyle(fontWeight: FontWeight.w700)),
+                  Text(
+                      '${_value(current['temperature_2m'], '°C')} · ${_description((current['weather_code'] as num?)?.toInt() ?? 0)}',
+                      style: TextStyle(color: colors.onSurfaceVariant)),
+                ])),
+            Text(_value(selected['uv_index_max'], ' UV'),
+                style: const TextStyle(fontWeight: FontWeight.w700)),
+          ]),
+          const SizedBox(height: 18),
+          const Divider(),
+          const SizedBox(height: 12),
+          Text('${estimatedKwh.toStringAsFixed(1)} kWh',
+              style: Theme.of(context).textTheme.displaySmall?.copyWith(
+                  fontWeight: FontWeight.w800,
+                  color: colors.primary,
+                  letterSpacing: -1.3)),
+          Text(
+            isToday
+                ? 'Estimated energy for today'
+                : 'Estimated energy your panels could produce',
+            style: const TextStyle(fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 16),
+          LayoutBuilder(
+              builder: (context, constraints) =>
+                  Wrap(spacing: 24, runSpacing: 12, children: [
+                    _solarMetric(Icons.bolt_rounded, 'Peak power',
+                        '${peakKw.toStringAsFixed(1)} kW'),
+                    _solarMetric(Icons.wb_sunny_outlined, 'Peak sun intensity',
+                        '${peakRadiation.round()} W/m²'),
+                    _solarMetric(Icons.battery_charging_full_rounded,
+                        'Battery size', '${batteryKwh.toStringAsFixed(1)} kWh'),
+                    if (peakHarvestWatts != null)
+                      _solarMetric(Icons.bolt_rounded, 'Best observed peak',
+                          '${peakHarvestWatts.toString()} W'),
+                  ])),
+          const SizedBox(height: 16),
+          _radiationChart(dayHours),
+          const SizedBox(height: 10),
+          Text(
+              'Sunrise ${_shortTime(selected['sunrise'] as String?)}  ·  Sunset ${_shortTime(selected['sunset'] as String?)}',
+              style: TextStyle(color: colors.onSurfaceVariant, fontSize: 12)),
+        ]),
+      )),
+      const SizedBox(height: 12),
+      Card(
+          child: Padding(
+              padding: const EdgeInsets.all(18),
+              child: Row(children: [
+                const Icon(Icons.compare_arrows_rounded,
+                    color: Color(0xFF146C75)),
+                const SizedBox(width: 12),
+                Expanded(
+                    child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                      Text(
+                          isToday
+                              ? 'Today vs yesterday'
+                              : 'Today vs ${_selectedDay == 1 ? 'tomorrow' : 'selected day'}',
+                          style: const TextStyle(fontWeight: FontWeight.w700)),
+                      if (isToday)
+                        FutureBuilder<double?>(
+                            future: _yesterdayRadiation,
+                            builder: (context, yesterdaySnapshot) {
+                              final yesterday = yesterdaySnapshot.data == null
+                                  ? null
+                                  : yesterdaySnapshot.data! /
+                                      3.6 *
+                                      panelKw *
+                                      .78;
+                              final todayText =
+                                  todayKwh?.toStringAsFixed(1) ?? 'unavailable';
+                              return Text(
+                                  'Today $todayText kWh  ·  Yesterday ${yesterdaySnapshot.connectionState == ConnectionState.waiting ? '…' : yesterday == null ? 'unavailable' : '${yesterday.toStringAsFixed(1)} kWh'}',
+                                  style: TextStyle(
+                                      color: colors.onSurfaceVariant,
+                                      fontSize: 13));
+                            })
+                      else
+                        Text(
+                            'Today: ${todayKwh?.toStringAsFixed(1) ?? 'unavailable'} kWh   ·   ${_selectedDay == todayIndex + 1 ? 'Tomorrow' : 'Selected'}: ${estimatedKwh.toStringAsFixed(1)} kWh',
+                            style: TextStyle(
+                                color: colors.onSurfaceVariant, fontSize: 13)),
+                    ])),
+                if (!isToday)
+                  Text('${delta >= 0 ? '+' : ''}${delta.toStringAsFixed(1)}',
+                      style: TextStyle(
+                          fontWeight: FontWeight.w800,
+                          color: delta >= 0
+                              ? Colors.green.shade700
+                              : Colors.deepOrange.shade700)),
+              ]))),
+      const SizedBox(height: 8),
+      Card(
+          child: ListTile(
+        leading:
+            const Icon(Icons.solar_power_rounded, color: Color(0xFF146C75)),
+        title: Text('$panelCount panels · ${(panelKw).toStringAsFixed(1)} kWp'),
+        subtitle: Text(
+            '${inverterKw.toStringAsFixed(1)} kW inverter · ${batteryKwh.toStringAsFixed(1)} kWh battery'),
+        trailing: const Icon(Icons.chevron_right_rounded),
+        onTap: () => _selectNav(5),
+      )),
+      const SizedBox(height: 10),
+      Text(
+          'Estimate uses Open-Meteo solar radiation, a 78% system efficiency assumption, and inverter clipping. It is a forecast, not measured inverter output. Weather by Open-Meteo · CC BY 4.0.',
+          style: TextStyle(fontSize: 11, color: colors.onSurfaceVariant)),
+    ]);
+  }
+
+  double _estimateDay(Map<String, dynamic> day,
+      List<Map<String, dynamic>> hours, double panelKw, double inverterKw) {
+    final date = day['time'] as String? ?? '';
+    return hours
+        .where((hour) => (hour['time'] as String? ?? '').startsWith(date))
+        .fold<double>(0, (sum, hour) {
+      final radiation = _radiation(hour);
+      return sum + (panelKw * radiation / 1000 * .78).clamp(0, inverterKw);
+    });
+  }
+
+  Widget _solarMetric(IconData icon, String label, String value) => SizedBox(
+      width: 170,
+      child: Row(children: [
+        Icon(icon, color: const Color(0xFFB77A12), size: 20),
+        const SizedBox(width: 8),
+        Expanded(
+            child:
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(label,
+              style: TextStyle(
+                  fontSize: 11,
+                  color: Theme.of(context).colorScheme.onSurfaceVariant)),
+          Text(value, style: const TextStyle(fontWeight: FontWeight.w700))
+        ])),
+      ]));
+
+  Widget _radiationChart(List<Map<String, dynamic>> hours) {
+    final daylight = hours.where((hour) => _radiation(hour) > 0).toList();
+    final points = daylight.isEmpty ? hours : daylight;
+    final maxValue =
+        points.map(_radiation).fold<double>(1, (a, b) => a > b ? a : b);
+    return SizedBox(
+      height: 74,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          for (final hour in points)
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 2),
+                child: Tooltip(
+                  message:
+                      '${_shortTime(hour['time'] as String?)} · ${_radiation(hour).round()} W/m²',
+                  child: Container(
+                    height: (58 * (_radiation(hour) / maxValue)).clamp(3, 58),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF0B638),
+                      borderRadius: BorderRadius.circular(5),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  double _radiation(Map<String, dynamic> hour) =>
+      ((hour['global_tilted_irradiance'] ?? hour['shortwave_radiation'])
+              as num?)
+          ?.toDouble() ??
+      0;
 
   Widget _noLocationCard() => Card(
         child: Padding(
@@ -375,188 +686,11 @@ class _DashboardPageState extends State<DashboardPage> {
         ),
       );
 
-  Widget _currentWeatherCard(Map<String, dynamic> data) {
-    final current = data['current'] as Map<String, dynamic>;
-    final provenance = data['provenance'] as Map<String, dynamic>;
-    final hourly =
-        (data['hourly'] as List<dynamic>).cast<Map<String, dynamic>>();
-    final daily = (data['daily'] as List<dynamic>).cast<Map<String, dynamic>>();
-    final code = (current['weather_code'] as num?)?.toInt() ?? 0;
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: [
-            Icon(_weatherIcon(code), color: const Color(0xFFE3A846)),
-            const SizedBox(width: 10),
-            const Text('Current estimate',
-                style: TextStyle(fontWeight: FontWeight.w700)),
-            const Spacer(),
-            _tag('${provenance['provider']} · Modelled'),
-          ]),
-          const SizedBox(height: 28),
-          Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-            Text(_value(current['temperature_2m'], '°'),
-                style: Theme.of(context)
-                    .textTheme
-                    .displayLarge
-                    ?.copyWith(fontWeight: FontWeight.w600, height: 1)),
-            const SizedBox(width: 14),
-            Padding(
-              padding: const EdgeInsets.only(bottom: 7),
-              child: Text(
-                  '${_description(code)}\nUpdated ${_shortTime(provenance['retrieved_local'] as String?)}',
-                  style: const TextStyle(height: 1.45)),
-            ),
-          ]),
-          const SizedBox(height: 22),
-          const Divider(),
-          const SizedBox(height: 12),
-          Wrap(spacing: 24, runSpacing: 12, children: [
-            _Metric(
-                icon: Icons.thermostat_outlined,
-                label: 'Feels like',
-                value: _value(current['apparent_temperature'], '°')),
-            _Metric(
-                icon: Icons.water_drop_outlined,
-                label: 'Humidity',
-                value: _value(current['relative_humidity_2m'], '%')),
-            _Metric(
-                icon: Icons.air_rounded,
-                label: 'Wind',
-                value:
-                    '${_value(current['wind_speed_10m'], ' km/h')} ${_windDirection(current['wind_direction_10m'])}'),
-            _Metric(
-                icon: Icons.umbrella_outlined,
-                label: 'Rain chance',
-                value: _value(
-                    hourly.isNotEmpty
-                        ? hourly.first['precipitation_probability']
-                        : null,
-                    '%')),
-            _Metric(
-                icon: Icons.water_drop_outlined,
-                label: 'Expected rain',
-                value: _value(
-                    hourly.isNotEmpty ? hourly.first['precipitation'] : null,
-                    ' mm')),
-            _Metric(
-                icon: Icons.cloud_outlined,
-                label: 'Cloud cover',
-                value: _value(current['cloud_cover'], '%')),
-            _Metric(
-                icon: Icons.speed_rounded,
-                label: 'Pressure',
-                value: _value(current['pressure_msl'], ' hPa')),
-            _Metric(
-                icon: Icons.wb_sunny_outlined,
-                label: 'UV index',
-                value: _value(current['uv_index'], '')),
-          ]),
-          if (daily.isNotEmpty) ...[
-            const SizedBox(height: 14),
-            Text(
-              'Sunrise ${_shortTime(daily.first['sunrise'] as String?)}  ·  Sunset ${_shortTime(daily.first['sunset'] as String?)}',
-              style: TextStyle(color: Colors.blueGrey.shade600, fontSize: 12),
-            ),
-          ],
-        ]),
-      ),
-    );
-  }
-
-  Widget _forecast(Map<String, dynamic> data) {
-    final hourly =
-        (data['hourly'] as List<dynamic>).cast<Map<String, dynamic>>();
-    final daily = (data['daily'] as List<dynamic>).cast<Map<String, dynamic>>();
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      if (hourly.isNotEmpty) ...[
-        const Text('Next hours', style: TextStyle(fontWeight: FontWeight.w700)),
-        const SizedBox(height: 8),
-        SizedBox(
-          height: 130,
-          child: ListView.separated(
-            scrollDirection: Axis.horizontal,
-            itemCount: hourly.length.clamp(0, 12),
-            separatorBuilder: (_, __) => const SizedBox(width: 9),
-            itemBuilder: (context, index) {
-              final hour = hourly[index];
-              return SizedBox(
-                width: 82,
-                child: Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(9),
-                    child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Text(_shortTime(hour['time'] as String?),
-                              style: const TextStyle(fontSize: 12)),
-                          const SizedBox(height: 7),
-                          Icon(
-                              _weatherIcon(
-                                  (hour['weather_code'] as num?)?.toInt() ?? 0),
-                              size: 20,
-                              color: const Color(0xFFDEAA4E)),
-                          const SizedBox(height: 6),
-                          Text(_value(hour['temperature_2m'], '°'),
-                              style:
-                                  const TextStyle(fontWeight: FontWeight.w700)),
-                          Text(
-                              '${_value(hour['precipitation_probability'], '%')} rain',
-                              style: const TextStyle(fontSize: 10)),
-                        ]),
-                  ),
-                ),
-              );
-            },
-          ),
-        ),
-      ],
-      const SizedBox(height: 16),
-      const Text('7-day forecast',
-          style: TextStyle(fontWeight: FontWeight.w700)),
-      const SizedBox(height: 8),
-      Card(
-        child: Column(children: [
-          for (var i = 0; i < daily.length; i++) ...[
-            if (i > 0) const Divider(height: 1, indent: 16, endIndent: 16),
-            _dailyRow(daily[i], i == 0),
-          ],
-        ]),
-      ),
-    ]);
-  }
-
-  Widget _dailyRow(Map<String, dynamic> day, bool today) {
-    final date = DateTime.tryParse(day['time'] as String? ?? '');
-    final label = today
-        ? 'Today'
-        : date == null
-            ? '—'
-            : DateFormat('EEE').format(date);
-    final code = (day['weather_code'] as num?)?.toInt() ?? 0;
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
-      child: Row(children: [
-        SizedBox(
-            width: 55,
-            child: Text(label,
-                style: const TextStyle(fontWeight: FontWeight.w600))),
-        Icon(_weatherIcon(code), color: const Color(0xFFDEAA4E), size: 21),
-        const SizedBox(width: 10),
-        Expanded(
-            child: Text(_description(code),
-                style:
-                    TextStyle(color: Colors.blueGrey.shade600, fontSize: 13))),
-        Text(
-            '${_value(day['temperature_2m_min'], '°')} / ${_value(day['temperature_2m_max'], '°')}',
-            style: const TextStyle(fontWeight: FontWeight.w600)),
-      ]),
-    );
-  }
-
   String _value(Object? value, String unit) =>
       value is num ? '${value.round()}$unit' : '—';
+
+  String _dateKey(DateTime date) =>
+      '${date.year.toString().padLeft(4, '0')}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
 
   String _shortTime(String? value) {
     if (value == null) return '—';
@@ -566,12 +700,6 @@ class _DashboardPageState extends State<DashboardPage> {
     }
     final parsed = DateTime.tryParse(value);
     return parsed == null ? value : DateFormat('HH:mm').format(parsed);
-  }
-
-  String _windDirection(Object? degrees) {
-    if (degrees is! num) return '';
-    const directions = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
-    return directions[(degrees / 45).round() % 8];
   }
 
   IconData _weatherIcon(int code) {
@@ -595,37 +723,4 @@ class _DashboardPageState extends State<DashboardPage> {
     if (code >= 95) return 'Thunderstorm';
     return 'Weather code $code';
   }
-
-  Widget _tag(String label) => Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      decoration: BoxDecoration(
-          color: const Color(0xFFF1F5F4),
-          borderRadius: BorderRadius.circular(20)),
-      child: Text(label,
-          style: const TextStyle(fontSize: 11, color: Color(0xFF667A7B))));
-}
-
-class _Metric extends StatelessWidget {
-  const _Metric({required this.icon, required this.label, required this.value});
-  final IconData icon;
-  final String label;
-  final String value;
-
-  @override
-  Widget build(BuildContext context) => SizedBox(
-        width: 145,
-        child: Row(children: [
-          Icon(icon, size: 17, color: const Color(0xFF648185)),
-          const SizedBox(width: 8),
-          Expanded(
-            child:
-                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(label,
-                  style:
-                      TextStyle(fontSize: 11, color: Colors.blueGrey.shade600)),
-              Text(value, style: const TextStyle(fontWeight: FontWeight.w600)),
-            ]),
-          ),
-        ]),
-      );
 }
