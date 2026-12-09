@@ -94,6 +94,16 @@ For GitHub Actions collection, add the Supabase connection string as the reposit
 
 Create reviewed Alembic revisions from `backend/` and apply them with `alembic upgrade head`. Do not treat manually created production tables as the only schema definition.
 
+### Import local data into an empty Supabase database
+
+After the deployed API has applied its migrations, run this once from the repository root:
+
+```sh
+backend/.venv/bin/python backend/scripts/import_local_data.py
+```
+
+The script prompts for the Supabase Session pooler URI without echoing it. It copies the local `backend/weather.db` locations, solar setup, and weather records, but stops if the remote database already contains locations or weather history. It may replace the untouched default solar setup that the API creates on its first request. The script never stores the connection string in the repository.
+
 ## Render deployment
 
 The `render.yaml` Blueprint deploys both the FastAPI service and the Flutter web app directly from GitHub. In Render, create a Blueprint and select this repository. Render will prompt for the values marked `sync: false`:

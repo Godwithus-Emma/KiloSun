@@ -76,7 +76,7 @@ async def get_location_weather(location_id: str, db: Session, panel_tilt: int = 
             "timezone": actual_timezone,
         },
         current=payload["current"],
-        hourly=_rows_by_time(payload.get("hourly", {}), limit=24),
+        hourly=_rows_by_time(payload.get("hourly", {}), limit=24 * 7),
         daily=_rows_by_time(payload.get("daily", {}), limit=7),
         provenance=WeatherProvenance(
             provider="Open-Meteo",
