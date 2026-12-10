@@ -31,9 +31,10 @@ class _DashboardPageState extends State<DashboardPage> {
   late final HistoryRepository _historyRepository = HistoryRepository(_api);
   Future<Map<String, dynamic>?>? _weather;
   Future<Map<String, dynamic>>? _solarSystem;
-  Future<double?>? _yesterdayRadiation;
+  Future<Map<String, dynamic>?>? _yesterdayRadiation;
   int _selectedNav = 0;
   int _selectedDay = 0;
+  int? _selectedChartHourIndex;
   bool _initialDaySelected = false;
   bool _openAddLocationOnArrival = false;
 
@@ -64,18 +65,13 @@ class _DashboardPageState extends State<DashboardPage> {
       (item) => item['is_primary'] == true,
       orElse: () => saved.first,
     );
-    _yesterdayRadiation =
-        _historyRepository.yesterday(location['id'] as String).then((history) {
+    _yesterdayRadiation = _historyRepository
+        .yesterday(location['id'] as String)
+        .then<Map<String, dynamic>?>((history) {
       final records = (history['records'] as List<dynamic>? ?? const [])
           .cast<Map<String, dynamic>>();
-      for (final record in records) {
-        if (record['period'] == 'daily') {
-          final values = record['values'] as Map<String, dynamic>? ?? const {};
-          final value = values['shortwave_radiation_sum'];
-          if (value is num) return value.toDouble();
-        }
-      }
-      return null;
+      final daily = records.where((record) => record['period'] == 'daily');
+      return daily.isEmpty ? null : history;
     }).catchError((_) => null);
     final system = await _solarRepository.get();
     return _weatherRepository.forLocation(
@@ -87,6 +83,7 @@ class _DashboardPageState extends State<DashboardPage> {
 
   void _refresh() => setState(() {
         _initialDaySelected = false;
+        _selectedChartHourIndex = null;
         _reloadDashboard();
       });
 
@@ -429,7 +426,10 @@ class _DashboardPageState extends State<DashboardPage> {
               return ChoiceChip(
                   label: Text(label),
                   selected: _selectedDay == index,
-                  onSelected: (_) => setState(() => _selectedDay = index));
+                  onSelected: (_) => setState(() {
+                        _selectedDay = index;
+                        _selectedChartHourIndex = null;
+                      }));
             },
           )),
       const SizedBox(height: 12),
@@ -507,7 +507,7 @@ class _DashboardPageState extends State<DashboardPage> {
                           '${peakHarvestWatts.toString()} W'),
                   ])),
           const SizedBox(height: 16),
-          _radiationChart(dayHours),
+          _radiationChart(dayHours, panelKw, inverterKw),
           const SizedBox(height: 10),
           Text(
               'Sunrise ${_shortTime(selected['sunrise'] as String?)}  ·  Sunset ${_shortTime(selected['sunset'] as String?)}',
@@ -532,22 +532,50 @@ class _DashboardPageState extends State<DashboardPage> {
                               : 'Today vs ${_selectedDay == 1 ? 'tomorrow' : 'selected day'}',
                           style: const TextStyle(fontWeight: FontWeight.w700)),
                       if (isToday)
-                        FutureBuilder<double?>(
+                        FutureBuilder<Map<String, dynamic>?>(
                             future: _yesterdayRadiation,
                             builder: (context, yesterdaySnapshot) {
-                              final yesterday = yesterdaySnapshot.data == null
-                                  ? null
-                                  : yesterdaySnapshot.data! /
-                                      3.6 *
-                                      panelKw *
-                                      .78;
+                              final history = yesterdaySnapshot.data;
+                              final records =
+                                  (history?['records'] as List<dynamic>? ??
+                                          const [])
+                                      .cast<Map<String, dynamic>>();
+                              final yesterdayRecord = records
+                                  .cast<Map<String, dynamic>?>()
+                                  .firstWhere(
+                                      (record) => record?['period'] == 'daily',
+                                      orElse: () => null);
+                              final values = yesterdayRecord?['values']
+                                      as Map<String, dynamic>? ??
+                                  const {};
+                              final radiationSum =
+                                  values['shortwave_radiation_sum'];
+                              final yesterday = radiationSum is num
+                                  ? radiationSum / 3.6 * panelKw * .78
+                                  : null;
+                              final sourceDetail = (history?['provider_status']
+                                      as Map<String, dynamic>?)?['detail']
+                                  as String?;
                               final todayText =
                                   todayKwh?.toStringAsFixed(1) ?? 'unavailable';
-                              return Text(
-                                  'Today $todayText kWh  ·  Yesterday ${yesterdaySnapshot.connectionState == ConnectionState.waiting ? '…' : yesterday == null ? 'unavailable' : '${yesterday.toStringAsFixed(1)} kWh'}',
-                                  style: TextStyle(
-                                      color: colors.onSurfaceVariant,
-                                      fontSize: 13));
+                              return Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'Today $todayText kWh  ·  Yesterday ${yesterdaySnapshot.connectionState == ConnectionState.waiting ? '…' : yesterday == null ? 'not available yet' : '${yesterday.toStringAsFixed(1)} kWh'}',
+                                    style: TextStyle(
+                                        color: colors.onSurfaceVariant,
+                                        fontSize: 13),
+                                  ),
+                                  if (yesterday != null &&
+                                      sourceDetail != null &&
+                                      sourceDetail.contains('saved forecast'))
+                                    Text(sourceDetail,
+                                        style: TextStyle(
+                                            color: colors.onSurfaceVariant,
+                                            fontSize: 11)),
+                                ],
+                              );
                             })
                       else
                         Text(
@@ -608,37 +636,117 @@ class _DashboardPageState extends State<DashboardPage> {
         ])),
       ]));
 
-  Widget _radiationChart(List<Map<String, dynamic>> hours) {
+  Widget _radiationChart(
+      List<Map<String, dynamic>> hours, double panelKw, double inverterKw) {
     final daylight = hours.where((hour) => _radiation(hour) > 0).toList();
     final points = daylight.isEmpty ? hours : daylight;
     final maxValue =
         points.map(_radiation).fold<double>(1, (a, b) => a > b ? a : b);
-    return SizedBox(
-      height: 74,
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.end,
-        children: [
-          for (final hour in points)
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 2),
-                child: Tooltip(
-                  message:
-                      '${_shortTime(hour['time'] as String?)} · ${_radiation(hour).round()} W/m²',
-                  child: Container(
-                    height: (58 * (_radiation(hour) / maxValue)).clamp(3, 58),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFF0B638),
-                      borderRadius: BorderRadius.circular(5),
+    final peakValue =
+        points.map(_radiation).fold<double>(0, (a, b) => a > b ? a : b);
+    final peakIndex = points.isEmpty
+        ? 0
+        : points.indexWhere((hour) => _radiation(hour) == peakValue);
+    final selectedIndex = _selectedChartHourIndex != null &&
+            _selectedChartHourIndex! < points.length
+        ? _selectedChartHourIndex!
+        : peakIndex;
+    final selected = points.isEmpty ? null : points[selectedIndex];
+    final selectedRadiation = selected == null ? 0.0 : _radiation(selected);
+    final selectedPowerKw = selected == null
+        ? 0.0
+        : (panelKw * selectedRadiation / 1000 * .78)
+            .clamp(0, inverterKw)
+            .toDouble();
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text('Hourly solar profile',
+          style: TextStyle(
+              fontWeight: FontWeight.w700,
+              color: Theme.of(context).colorScheme.onSurface)),
+      const SizedBox(height: 2),
+      Text('Bars show sunlight. Tap a bar for estimated panel output.',
+          style: TextStyle(
+              fontSize: 11,
+              color: Theme.of(context).colorScheme.onSurfaceVariant)),
+      const SizedBox(height: 8),
+      SizedBox(
+        height: 74,
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            for (var index = 0; index < points.length; index++)
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 2),
+                  child: Tooltip(
+                    message: _hourTooltip(points[index], panelKw, inverterKw),
+                    child: Material(
+                      color: Colors.transparent,
+                      child: InkWell(
+                        onTap: () =>
+                            setState(() => _selectedChartHourIndex = index),
+                        borderRadius: BorderRadius.circular(5),
+                        child: Align(
+                          alignment: Alignment.bottomCenter,
+                          child: Container(
+                            height:
+                                (58 * (_radiation(points[index]) / maxValue))
+                                    .clamp(3, 58),
+                            decoration: BoxDecoration(
+                              color: index == selectedIndex
+                                  ? const Color(0xFF146C75)
+                                  : const Color(0xFFF0B638),
+                              borderRadius: BorderRadius.circular(5),
+                            ),
+                          ),
+                        ),
+                      ),
                     ),
                   ),
                 ),
               ),
-            ),
-        ],
+          ],
+        ),
       ),
-    );
+      if (selected != null) ...[
+        const SizedBox(height: 10),
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          decoration: BoxDecoration(
+            color: Theme.of(context).colorScheme.surfaceContainerHighest,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Wrap(spacing: 18, runSpacing: 6, children: [
+            _chartDetail('Hour', _shortTime(selected['time'] as String?)),
+            _chartDetail('Sunlight', '${selectedRadiation.round()} W/m²'),
+            _chartDetail('Est. power', '${(selectedPowerKw * 1000).round()} W'),
+            _chartDetail(
+                'Est. this hour', '${selectedPowerKw.toStringAsFixed(2)} kWh'),
+          ]),
+        ),
+      ],
+    ]);
   }
+
+  String _hourTooltip(
+      Map<String, dynamic> hour, double panelKw, double inverterKw) {
+    final radiation = _radiation(hour);
+    final powerKw = (panelKw * radiation / 1000 * .78).clamp(0, inverterKw);
+    return '${_shortTime(hour['time'] as String?)} · ${radiation.round()} W/m² · ${(powerKw * 1000).round()} W estimated';
+  }
+
+  Widget _chartDetail(String label, String value) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(label,
+              style: TextStyle(
+                  fontSize: 11,
+                  color: Theme.of(context).colorScheme.onSurfaceVariant)),
+          Text(value, style: const TextStyle(fontWeight: FontWeight.w700)),
+        ],
+      );
 
   double _radiation(Map<String, dynamic> hour) =>
       ((hour['global_tilted_irradiance'] ?? hour['shortwave_radiation'])
