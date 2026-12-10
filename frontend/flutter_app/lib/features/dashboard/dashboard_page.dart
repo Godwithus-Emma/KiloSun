@@ -336,7 +336,11 @@ class _DashboardPageState extends State<DashboardPage> {
     final hourly =
         (data['hourly'] as List<dynamic>).cast<Map<String, dynamic>>();
     if (daily.isEmpty) return const Text('No forecast days are available.');
-    final todayKey = _dateKey(DateTime.now());
+    final currentTime = current['time'] as String?;
+    final todayKey = currentTime != null && currentTime.length >= 10
+        ? currentTime.substring(0, 10)
+        : _dateKey(DateTime.now());
+    final locationToday = DateTime.tryParse(todayKey) ?? DateTime.now();
     final todayIndex = daily.indexWhere((day) => day['time'] == todayKey);
     if (!_initialDaySelected) {
       _selectedDay = todayIndex >= 0 ? todayIndex : 0;
@@ -420,7 +424,7 @@ class _DashboardPageState extends State<DashboardPage> {
                       ? 'Today'
                       : _dateKey(date) ==
                               _dateKey(
-                                  DateTime.now().add(const Duration(days: 1)))
+                                  locationToday.add(const Duration(days: 1)))
                           ? 'Tomorrow'
                           : DateFormat('EEE d').format(date);
               return ChoiceChip(
